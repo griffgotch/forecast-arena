@@ -3,7 +3,7 @@
 A Streamlit app that back-tests statistical, machine-learning and deep-learning forecasting models side by side
 with Nixtla's three libraries (StatsForecast, MLForecast, NeuralForecast) and ranks them on a leaderboard.
 
-**Live app:** _add your Streamlit Cloud link here_
+**Live app:** https://forecast-arena.streamlit.app/
 
 ## Features
 
