@@ -1,0 +1,22 @@
+# CPU-only PyTorch (much smaller; needed to fit Streamlit Cloud). Macs get the normal build from here too.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch>=2.5
+
+# Nixtla forecasting libraries
+statsforecast>=2.1
+mlforecast>=1.1
+neuralforecast>=3.4
+utilsforecast>=0.2.17
+
+# Machine learning models
+scikit-learn>=1.5
+lightgbm>=4.0
+xgboost>=2.0 ; sys_platform != "linux"
+xgboost-cpu>=2.0 ; sys_platform == "linux"
+
+# App, plots and statistical tests
+streamlit>=1.50
+plotly>=5.17
+pandas>=2.0
+numpy>=1.26
+statsmodels>=0.14

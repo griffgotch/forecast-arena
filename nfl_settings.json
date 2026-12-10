@@ -1,0 +1,30 @@
+{
+  "data_source": "Sample dataset",
+  "fill_method": "interpolate",
+  "freq": "MS",
+  "season_length": 12,
+  "horizon": 12,
+  "n_windows": 4,
+  "step_size": 12,
+  "sf_models": [
+    "auto_arima",
+    "auto_ets",
+    "seasonal_naive"
+  ],
+  "ml_models": [
+    "random_forest",
+    "lightgbm",
+    "linear"
+  ],
+  "nf_models": [
+    "mlp",
+    "nhits"
+  ],
+  "lags": "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12",
+  "difference": false,
+  "input_size": 24,
+  "max_steps": 500,
+  "show_intervals": true,
+  "rank_by": "RMSE",
+  "sample_name": "NFL Search Interest (Monthly, 2004-2026)"
+}
