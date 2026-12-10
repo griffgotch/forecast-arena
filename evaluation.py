@@ -108,3 +108,95 @@ def plain_summary(lb: pd.DataFrame, rank_by: str, benchmark: str = 'SeasonalNaiv
         txt += (" Its MASE is below 1, so it beats a seasonal-naive guess." if best['MASE'] < 1
                 else " Its MASE is above 1, so a seasonal-naive guess would have done about as well or better.")
     return txt
+
+
+def _num(x: float) -> str:
+    """Readable number at any scale: 5.99 million, 19,427, 33.1, 0.00213."""
+    a = abs(x)
+    if a >= 1e9:
+        return f'{x / 1e9:,.2f} billion'
+    if a >= 1e6:
+        return f'{x / 1e6:,.2f} million'
+    if a >= 100:
+        return f'{x:,.0f}'
+    if a >= 1:
+        return f'{x:,.1f}'
+    return f'{x:.3g}'
+
+
+def _when(ts, freq: str) -> str:
+    """'in January 2027', 'in Q2 2027', 'in 2027' or 'on Jan 9, 2027'."""
+    ts = pd.Timestamp(ts)
+    if freq in ('MS', 'ME'):
+        return f"in {ts.strftime('%B %Y')}"
+    if freq in ('QS', 'QE'):
+        return f'in Q{ts.quarter} {ts.year}'
+    if freq in ('YS', 'YE'):
+        return f'in {ts.year}'
+    if freq == 'h':
+        return f"at {ts.strftime('%b %d, %Y %H:%M')}"
+    return f"on {ts.strftime('%b')} {ts.day}, {ts.year}"
+
+
+def _season_offset(freq: str, season_length: int):
+    """How far back 'the same time last season' is, as a date offset (None if unknown)."""
+    return {'MS': pd.DateOffset(months=season_length), 'ME': pd.offsets.MonthEnd(season_length),
+            'QS': pd.DateOffset(months=3 * season_length), 'QE': pd.offsets.QuarterEnd(season_length),
+            'W': pd.DateOffset(weeks=season_length), 'D': pd.DateOffset(days=season_length),
+            'h': pd.DateOffset(hours=season_length)}.get(freq)
+
+
+def future_summary(fut: pd.DataFrame, top: List[str], history: pd.DataFrame, freq: str,
+                   season_length: int, backtest_mae: float) -> List[str]:
+    """Plain-English bullets on what the best model expects: shape, direction, agreement, uncertainty.
+
+    Works on any scale or sign: numbers are formatted by size, and changes are measured against
+    the size of the old level, so negative series read the right way round.
+    """
+    best = top[0]
+    f = fut[['ds', best]].rename(columns={best: 'y'})
+    hist = history.set_index('ds')['y']
+    scale = max(hist.std(), abs(hist).mean() * 0.01, 1e-12)  # typical size of a move in this series
+    peak, low = f.loc[f['y'].idxmax()], f.loc[f['y'].idxmin()]
+
+    if peak['y'] - low['y'] < 0.1 * scale:
+        out = [f"**Shape:** basically **flat**, staying around **{_num(f['y'].mean())}** the whole time."]
+    else:
+        out = [f"**Peak:** about **{_num(peak['y'])}** {_when(peak['ds'], freq)}. "
+               f"**Low point:** about **{_num(low['y'])}** {_when(low['ds'], freq)}."]
+
+    # Compare with the same stretch one season earlier, or with the most recent stretch if that isn't available
+    off = _season_offset(freq, season_length) if season_length > 1 else None
+    prior = hist.reindex(f['ds'] - off) if off is not None else pd.Series(dtype=float)
+    if prior.notna().mean() >= 0.8:
+        base, label = prior.mean(), 'the same stretch one season earlier'
+    else:
+        base, label = hist.tail(len(f)).mean(), f'the last {len(f)} periods'
+    new = f['y'].mean()
+    both = f'(average {_num(new)} vs {_num(base)})'
+    if abs(new - base) < 0.05 * scale or abs(base) < 1e-12:
+        out.append(f'**Overall level:** about the **same** as {label} {both}.')
+    else:
+        change = (new - base) / abs(base) * 100
+        word = 'higher' if change > 0 else 'lower'
+        amount = f'{abs(change):.0f}%' if abs(change) < 1000 else 'much'
+        out.append(f'**Overall level:** about **{amount} {word}** than {label} {both}.')
+
+    others = [m for m in top if m in fut]
+    if len(others) > 1:  # do the top models tell the same story? (gap measured against the series' typical move)
+        gap = (fut[others].max(axis=1) - fut[others].min(axis=1)).mean()
+        rel = gap / scale
+        verdict = ('**agree closely**, which makes the forecast more trustworthy' if rel < 0.25 else
+                   '**roughly agree**' if rel < 0.6 else
+                   '**disagree quite a bit**, so treat the exact numbers with caution')
+        out.append(f'**Model agreement:** the top {len(others)} models {verdict} '
+                   f'(on average they are {_num(gap)} apart).')
+
+    band = next((m for m in top if f'{m}-lo-95' in fut), None)
+    if band:
+        i = fut[band].idxmax()
+        out.append(f"**Range at {band}'s peak:** its 95% band says it could land anywhere from "
+                   f"**{_num(fut.loc[i, f'{band}-lo-95'])}** to **{_num(fut.loc[i, f'{band}-hi-95'])}**.")
+    out.append(f'**How much to trust it:** in the back-tests, {best} missed by about **{_num(backtest_mae)}** on average, '
+               f'so expect each period to land within roughly ±{_num(backtest_mae)} of the forecast.')
+    return out

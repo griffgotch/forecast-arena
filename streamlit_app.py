@@ -236,6 +236,14 @@ with tab_data:
     fig.update_layout(height=350, template='plotly_white', margin=dict(t=20, b=20), yaxis_title='Value')
     st.plotly_chart(fig, width='stretch')
 
+    with st.expander('Seasonal profile (every year on top of each other)', expanded=False):
+        if season > 1 and len(data) >= 2 * season:
+            st.plotly_chart(eda.seasonal_profile_plot(data, freq, int(season)), width='stretch')
+            st.caption('Each thin line is one cycle (light = oldest, dark = newest); the red line is the average. '
+                       'Lines with the same shape = a steady seasonal pattern. Lines that stack higher = growth.')
+        else:
+            st.info(f'The seasonal profile needs at least two full seasons ({2 * season} rows) and a season length above 1.')
+
     with st.expander('Trend and seasonality (decomposition)', expanded=False):
         if len(data) >= 2 * season and season > 1:
             st.plotly_chart(eda.decomposition_plot(data, int(season)), width='stretch')
@@ -382,7 +390,7 @@ with tab_res:
         cutoffs = sorted(cv['cutoff'].unique())
         hist = data[data['ds'] <= cv['ds'].max()]
         hist = hist[hist['ds'] >= pd.Timestamp(cutoffs[0]) - (pd.Timestamp(cutoffs[-1]) - pd.Timestamp(cutoffs[0])) - pd.Timedelta(days=1)]
-        fig = go.Figure(go.Scatter(x=hist['ds'], y=hist['y'], name='Actual', line=dict(color='#333', width=2)))
+        fig = go.Figure(go.Scatter(x=hist['ds'], y=hist['y'], name='Actual', line=dict(color='#8c8c8c', width=2)))
         for i, m in enumerate(top):
             for j, c0 in enumerate(cutoffs):
                 w = cv[cv['cutoff'] == c0]
@@ -451,7 +459,7 @@ with tab_future:
         if st.session_state.get('future'):
             fut, top = st.session_state.future
             tail = data.tail(max(4 * res['h'], 3 * res['season']))
-            fig = go.Figure(go.Scatter(x=tail['ds'], y=tail['y'], name='History', line=dict(color='#333', width=2)))
+            fig = go.Figure(go.Scatter(x=tail['ds'], y=tail['y'], name='History', line=dict(color='#8c8c8c', width=2)))
             for i, m in enumerate(top):
                 if f'{m}-lo-80' in fut:
                     for lv, a in [(95, 0.10), (80, 0.18)]:
@@ -462,6 +470,12 @@ with tab_future:
             fig.update_layout(height=450, template='plotly_white', margin=dict(t=20, b=20), hovermode='x unified',
                               legend=dict(orientation='h', y=-0.15))
             st.plotly_chart(fig, width='stretch')
+            with st.container(border=True):
+                st.markdown('#### What to expect')
+                mae = lb.set_index('Model').loc[top[0], 'MAE']
+                st.markdown('\n'.join(f'- {b}' for b in ev.future_summary(fut, top, data, freq, res['season'], mae)))
+                st.caption(f'Based on {top[0]}, the best model in the back-test. Forecasts assume the future behaves like the past; '
+                           'a surprise (a strike, a rule change, a viral moment) would not be in the data.')
             show = fut[['ds'] + [c for c in fut.columns if c not in ('unique_id', 'ds')]]
             st.dataframe(show, width='stretch', hide_index=True)
             st.download_button('Future forecast (CSV)', show.to_csv(index=False), 'future_forecast.csv')

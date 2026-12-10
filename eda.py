@@ -71,3 +71,48 @@ def stationarity_tests(y: pd.Series) -> Dict[str, object]:
         verdict = ("The tests disagree, which usually means the series is close to the line "
                    "(for example a trend with steady noise around it). Differencing once is a safe choice.")
     return {'ADF p-value': adf_p, 'KPSS p-value': kpss_p, 'verdict': verdict}
+
+
+def seasonal_profile_plot(df: pd.DataFrame, freq: str, season_length: int) -> go.Figure:
+    """One line per cycle (usually a year) laid over the same x-axis, plus the average in bold.
+
+    Shows whether the seasonal shape is stable and whether it grows over time.
+    """
+    d = df[['ds', 'y']].copy()
+    if freq in ('MS', 'ME'):
+        d['pos'], d['cycle'] = d['ds'].dt.month, d['ds'].dt.year
+        labels = dict(enumerate(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], 1))
+    elif freq in ('QS', 'QE'):
+        d['pos'], d['cycle'] = d['ds'].dt.quarter, d['ds'].dt.year
+        labels = {q: f'Q{q}' for q in range(1, 5)}
+    elif freq == 'W':
+        d['pos'], d['cycle'] = d['ds'].dt.isocalendar().week.astype(int), d['ds'].dt.isocalendar().year.astype(int)
+        labels = None
+    elif freq == 'D' and season_length == 7:
+        d['pos'], d['cycle'] = d['ds'].dt.dayofweek, d['ds'].dt.strftime('%G-W%V')
+        labels = dict(enumerate(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']))
+    else:
+        d['pos'], d['cycle'] = np.arange(len(d)) % season_length + 1, np.arange(len(d)) // season_length + 1
+        labels = None
+
+    cycles = list(dict.fromkeys(d['cycle']))
+    fig = go.Figure()
+    for i, c in enumerate(cycles):  # older cycles light, recent ones dark
+        part = d[d['cycle'] == c].sort_values('pos')
+        shade = 0.15 + 0.75 * i / max(len(cycles) - 1, 1)
+        fig.add_trace(go.Scatter(x=part['pos'], y=part['y'], mode='lines', name=str(c),
+                                 line=dict(color=f'rgba(76,120,168,{shade:.2f})', width=1.5),
+                                 hovertemplate=f'{c}<br>%{{y:,.2f}}<extra></extra>', showlegend=False))
+    avg = d.groupby('pos')['y'].mean()
+    fig.add_trace(go.Scatter(x=avg.index, y=avg.values, mode='lines+markers', name='Average',
+                             line=dict(color='#E45756', width=3), hovertemplate='Average<br>%{y:,.2f}<extra></extra>'))
+    if len(cycles) > 1:
+        for c, pos in [(cycles[0], 'bottom'), (cycles[-1], 'top')]:  # label the oldest and newest lines
+            last = d[d['cycle'] == c].sort_values('pos').iloc[-1]
+            fig.add_annotation(x=last['pos'], y=last['y'], text=str(c), showarrow=False,
+                               xanchor='left', xshift=6, font=dict(size=11, color='#4C78A8'))
+    fig.update_layout(height=380, template='plotly_white', margin=dict(t=20, b=20), yaxis_title='Value',
+                      legend=dict(orientation='h', y=1.08, x=0))
+    if labels:
+        fig.update_xaxes(tickmode='array', tickvals=list(labels), ticktext=list(labels.values()))
+    return fig
